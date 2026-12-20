@@ -8,6 +8,9 @@ CONF_SOURCES = "sources"
 
 CONF_STATE_VALUE = "state"
 
+# Allowlist of fuel station IDs to create sensors for (empty = all stations)
+CONF_STATIONS = "stations"
+
 CONF_LOCATION = "location"
 
 METERS_PER_MILE = 1609

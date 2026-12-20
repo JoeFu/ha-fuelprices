@@ -55,6 +55,12 @@ A new configuration parameter was introduced in 2024.6.0 that allows you to spec
 
 This value must be set to a fuel price key (available under `Available Fuels` for the produced sensor entities). In the UK this can be reliably set to E5 or B7, however if you set to SDV, a large number of fuel stations either do not stock this or do not provide this data. In this case the integration will default back to the fuel station name but this may create warnings / errors in your logs. Currently this cannot be configured by area.
 
+### Choosing which fuel stations get sensors
+
+By default a sensor is created for every fuel station inside your areas, which can be hundreds of entities. To keep only the stations you care about, click `Configure`, then `Choose which fuel stations get sensors`, and select them from the list (you can type to search). Then click `Complete re-configuration`. Sensors for every other station are removed. Clear the list to go back to creating a sensor for every station.
+
+The list shows the stations that are currently loaded for your areas. If you have just added or changed an area, complete re-configuration first so its stations are loaded, then choose stations.
+
 ### UK data sources
 
 The individual retailer feeds published under the CMA open data scheme (Applegreen, Ascona, Asda, BP, Esso, Jet, Karan Retail, Moto, Motor Fuel Group, Rontec, Sainsbury's, SGN Retail, Shell and Tesco) are no longer available. Existing installations using any of these are automatically switched to PetrolPrices, which needs no extra setup, and the entities for the removed sources are deleted.

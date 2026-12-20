@@ -13,10 +13,11 @@ from homeassistant.components.sensor import SensorEntity
 from homeassistant.components.sensor.const import SensorDeviceClass
 from homeassistant.const import CONF_LATITUDE, CONF_LONGITUDE, CONF_RADIUS, CONF_NAME
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from pyfuelprices.const import PROP_FUEL_LOCATION_SOURCE
 from . import FuelPricesConfigEntry
-from .const import CONF_STATE_VALUE
+from .const import CONF_STATE_VALUE, CONF_STATIONS
 from .entity import FuelStationEntity
 
 _LOGGER = logging.getLogger(__name__)
@@ -33,12 +34,18 @@ async def async_setup_entry(
     state_value = entry.options.get(
         CONF_STATE_VALUE, entry.data.get(CONF_STATE_VALUE, "name")
     )
+    allowed_stations = {
+        str(station_id) for station_id in
+        entry.options.get(CONF_STATIONS, entry.data.get(CONF_STATIONS, []))
+    }
     for area in entry.runtime_data.areas:
         _LOGGER.debug("Registering entities for area %s", area[CONF_NAME])
         for station in await entry.runtime_data.coordinator.api.find_fuel_locations_from_point(
             coordinates=(area[CONF_LATITUDE], area[CONF_LONGITUDE]),
             radius=area[CONF_RADIUS],
         ):
+            if allowed_stations and str(station["id"]) not in allowed_stations:
+                continue
             if station["id"] not in found_entities:
                 entities.append(
                     FuelStationTracker(
@@ -52,7 +59,28 @@ async def async_setup_entry(
                     )
                 )
                 found_entities.append(station["id"])
+    if allowed_stations:
+        _remove_unlisted_entities(hass, entry, allowed_stations)
     async_add_entities(entities, True)
+
+
+def _remove_unlisted_entities(
+    hass: HomeAssistant, entry: FuelPricesConfigEntry, allowed_stations: set[str]
+) -> None:
+    """Remove registry entries for stations that are not in the allowlist."""
+    allowed_unique_ids = {
+        f"fuelprices_{station_id}_devicetracker" for station_id in allowed_stations
+    }
+    registry = er.async_get(hass)
+    for reg_entry in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if reg_entry.domain != "sensor":
+            continue
+        if reg_entry.unique_id in allowed_unique_ids:
+            continue
+        _LOGGER.debug(
+            "Removing %s as its fuel station is not in the allowlist",
+            reg_entry.entity_id)
+        registry.async_remove(reg_entry.entity_id)
 
 
 class FuelStationTracker(FuelStationEntity, SensorEntity):
@@ -100,7 +128,7 @@ class FuelStationTracker(FuelStationEntity, SensorEntity):
         """Return the name of the entity."""
         if self._fuel_station is not None:
             self._last_known_name = self._fuel_station.name
-        return getattr(self, "_last_known_name", self._fuel_station_id)
+        return getattr(self, "_last_known_name", str(self._fuel_station_id))
 
     @property
     def native_unit_of_measurement(self) -> str:

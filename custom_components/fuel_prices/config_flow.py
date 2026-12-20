@@ -22,6 +22,7 @@ from homeassistant.const import (
 
 from pyfuelprices import FuelPrices
 from pyfuelprices.sources import Source
+from pyfuelprices.const import PROP_FUEL_LOCATION_SOURCE
 from pyfuelprices.sources.mapping import SOURCE_MAP
 
 from . import FuelPricesConfigEntry
@@ -31,6 +32,7 @@ from .const import (
     CONF_AREAS,
     CONF_SOURCES,
     CONF_STATE_VALUE,
+    CONF_STATIONS,
     METERS_PER_MILE,
     REPLACED_SOURCES,
 )
@@ -278,6 +280,7 @@ class FuelPricesOptionsFlow(config_entries.OptionsFlow):
         self.timeout = 10
         self.interval = 24
         self.state_value = "name"
+        self.stations: list[str] = []
 
     @property
     def configured_area_names(self) -> list[str]:
@@ -294,8 +297,10 @@ class FuelPricesOptionsFlow(config_entries.OptionsFlow):
             er.async_get(self.hass), self.config_entry.entry_id
         )
         for entity in entities:
-            state = self.hass.states.get(entity.entity_id).attributes
-            for k in state.get("available_fuels", {}):
+            state = self.hass.states.get(entity.entity_id)
+            if state is None:
+                continue
+            for k in state.attributes.get("available_fuels", {}):
                 if k not in fuel_types:
                     fuel_types.append(k)
         return fuel_types
@@ -327,6 +332,9 @@ class FuelPricesOptionsFlow(config_entries.OptionsFlow):
             CONF_STATE_VALUE, self.config_entry.data.get(
                 CONF_STATE_VALUE, "name")
         )
+        self.stations = list(self.config_entry.options.get(
+            CONF_STATIONS, self.config_entry.data.get(CONF_STATIONS, [])
+        ))
         return await self.async_step_main_menu()
 
     async def async_step_main_menu(self, _: None = None):
@@ -336,6 +344,7 @@ class FuelPricesOptionsFlow(config_entries.OptionsFlow):
             menu_options={
                 "area_menu": "Configure areas to create devices/sensors",
                 "sources": "Configure data collector sources",
+                "stations": "Choose which fuel stations get sensors",
                 "finished": "Complete re-configuration",
             },
         )
@@ -403,6 +412,74 @@ class FuelPricesOptionsFlow(config_entries.OptionsFlow):
             description_placeholders={
                 "source": self.configuring_source.capitalize()},
             errors=errors,
+        )
+
+    async def _async_build_station_options(self) -> list[selector.SelectOptionDict]:
+        """Build the list of fuel stations found within the configured areas."""
+        options: dict[str, selector.SelectOptionDict] = {}
+        runtime_data = getattr(self.config_entry, "runtime_data", None)
+        if runtime_data is not None:
+            api = runtime_data.coordinator.api
+            for area in self.configured_areas:
+                try:
+                    stations = await api.find_fuel_locations_from_point(
+                        coordinates=(area[CONF_LATITUDE], area[CONF_LONGITUDE]),
+                        radius=area[CONF_RADIUS],
+                    )
+                except ValueError as err:
+                    _LOGGER.warning(
+                        "Unable to list fuel stations for area %s: %s",
+                        area[CONF_NAME], err)
+                    continue
+                for station in stations:
+                    station_id = str(station["id"])
+                    if station_id in options:
+                        continue
+                    parts = [station.get("name") or station_id]
+                    if station.get("address"):
+                        parts.append(str(station["address"]))
+                    source = station.get("props", {}).get(
+                        PROP_FUEL_LOCATION_SOURCE, "")
+                    details = [area[CONF_NAME], str(source)]
+                    if isinstance(station.get("distance"), (int, float)):
+                        details.append(f"{station['distance']:.1f} mi")
+                    label = f"{' - '.join(parts)} ({', '.join(details)})"
+                    options[station_id] = selector.SelectOptionDict(
+                        value=station_id, label=label)
+        # Keep stations that are already selected but no longer found, so they
+        # are not silently dropped from the allowlist.
+        for station_id in self.stations:
+            if station_id not in options:
+                options[station_id] = selector.SelectOptionDict(
+                    value=station_id, label=f"{station_id} (not found)")
+        return list(options.values())
+
+    async def async_step_stations(self, user_input: dict[str, Any] | None = None):
+        """Choose which fuel stations sensors are created for."""
+        if user_input is not None:
+            self.stations = list(user_input.get(CONF_STATIONS, []))
+            return await self.async_step_main_menu()
+        if getattr(self.config_entry, "runtime_data", None) is None:
+            return self.async_abort(reason="not_loaded")
+        station_options = await self._async_build_station_options()
+        return self.async_show_form(
+            step_id="stations",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(
+                    {
+                        vol.Optional(CONF_STATIONS): selector.SelectSelector(
+                            selector.SelectSelectorConfig(
+                                options=station_options,
+                                multiple=True,
+                                mode=selector.SelectSelectorMode.DROPDOWN,
+                                sort=True,
+                            )
+                        )
+                    }
+                ),
+                {CONF_STATIONS: self.stations},
+            ),
+            description_placeholders={"count": str(len(station_options))},
         )
 
     async def async_step_area_menu(self, _: None = None) -> FlowResult:
@@ -555,6 +632,7 @@ class FuelPricesOptionsFlow(config_entries.OptionsFlow):
             user_input[CONF_SCAN_INTERVAL] = self.interval
             user_input[CONF_TIMEOUT] = self.timeout
             user_input[CONF_STATE_VALUE] = self.state_value
+            user_input[CONF_STATIONS] = self.stations
             # Options are cleared here too so this is the only change to the
             # entry, giving exactly one reload via the update listener.
             self.hass.config_entries.async_update_entry(

@@ -83,10 +83,20 @@
                 },
                 "description": "Using this menu you can change what providers the integration will collect data from.",
                 "title": "Configure data collection sources"
+            },
+            "stations": {
+                "title": "Choose fuel stations",
+                "description": "{count} fuel stations were found in your areas. Select the stations you want sensors for; sensors for every other station are removed. Leave the list empty to create a sensor for every station in your areas (the default).\n\nIf you just added or changed an area, finish re-configuration first so its stations are loaded, then come back here.",
+                "data": {
+                    "stations": "Fuel stations"
+                }
             }
         },
         "error": {
             "invalid_source_config": "The configuration for this data source is invalid, please check all required values have been entered."
+        },
+        "abort": {
+            "not_loaded": "The integration must be loaded before you can choose fuel stations. Check it set up correctly, then try again."
         }
     },
     "services": {
