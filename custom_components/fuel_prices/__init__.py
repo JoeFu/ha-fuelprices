@@ -40,8 +40,11 @@ from .const import (
     REPLACED_SOURCES,
 )
 from .coordinator import FuelPricesCoordinator
+from .patches import apply_patches
 
 _LOGGER = logging.getLogger(__name__)
+apply_patches()
+
 PLATFORMS = [Platform.SENSOR]
 SERVICES = ["find_fuel_station", "find_fuels", "force_update"]
 # No sensible fuel search area is this many miles, so larger values are meters.
